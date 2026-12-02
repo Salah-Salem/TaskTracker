@@ -6,6 +6,7 @@ using TaskTracker.Application.Projects;
 using TaskTracker.Domain.Entities;
 using TaskTracker.Domain.Enums;
 using TaskTracker.Infrastructure.Common;
+using TaskTracker.Infrastructure.Email;
 using TaskTracker.Infrastructure.Persistence;
 
 namespace TaskTracker.Infrastructure.Projects;
@@ -14,6 +15,7 @@ public class ProjectService(
     AppDbContext db,
     UserManager<ApplicationUser> users,
     TimeProvider clock,
+    ITaskAssignmentNotifier notifier,
     ILogger<ProjectService> log) : IProjectService
 {
     public const string UserNotFound = "User not found";
@@ -166,12 +168,15 @@ public class ProjectService(
         var old = member.Role;
         member.Role = role;
         await db.SaveChangesAsync();
-        if (role == ProjectRole.Viewer)
-            await UnassignAsync(access.ProjectId, memberUserId); // Viewers cannot hold assignments
+        IReadOnlyList<Guid> unassigned = role == ProjectRole.Viewer
+            ? await UnassignAsync(access.ProjectId, memberUserId) // Viewers cannot hold assignments
+            : [];
         await tx.CommitAsync();
 
         log.LogInformation("Audit: user {UserId} changed {MemberId} in project {ProjectId} from {Old} to {New}",
             user.Id, memberUserId, access.ProjectId, old, role);
+        foreach (var taskId in unassigned)
+            await notifier.NotifyUnassignedAsync(taskId, memberUserId, user.Id, UnassignReason.RoleChanged);
         return ServiceResult<MemberDto>.Ok(new MemberDto(member.UserId, member.User.Email!, member.User.DisplayName, member.Role, member.JoinedAt));
     }
 
@@ -187,10 +192,12 @@ public class ProjectService(
         await using var tx = await db.Database.BeginTransactionAsync();
         db.ProjectMembers.Remove(member);
         await db.SaveChangesAsync();
-        await UnassignAsync(access.ProjectId, memberUserId);
+        var unassigned = await UnassignAsync(access.ProjectId, memberUserId);
         await tx.CommitAsync();
 
         log.LogInformation("Audit: user {UserId} removed {MemberId} from project {ProjectId}", user.Id, memberUserId, access.ProjectId);
+        foreach (var taskId in unassigned)
+            await notifier.NotifyUnassignedAsync(taskId, memberUserId, user.Id, UnassignReason.RemovedFromProject);
         return ServiceResult<bool>.Ok(true);
     }
 
@@ -214,12 +221,16 @@ public class ProjectService(
         return ServiceResult<IReadOnlyList<MemberDto>>.Ok(await ListMembersAsync(access));
     }
 
-    private Task<int> UnassignAsync(Guid projectId, Guid userId)
+    /// <summary>Unassigns the user from every task in the project and returns the affected task ids (for removal emails).</summary>
+    private async Task<IReadOnlyList<Guid>> UnassignAsync(Guid projectId, Guid userId)
     {
         var now = Now;
-        return db.Tasks
-            .Where(t => t.ProjectId == projectId && t.AssigneeId == userId)
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.AssigneeId, (Guid?)null).SetProperty(t => t.UpdatedAt, now));
+        var affected = db.Tasks.Where(t => t.ProjectId == projectId && t.AssigneeId == userId);
+        // Read first: the bulk update bypasses the change tracker, so this is the only way to know what changed.
+        var ids = await affected.Select(t => t.Id).ToListAsync();
+        if (ids.Count > 0)
+            await affected.ExecuteUpdateAsync(s => s.SetProperty(t => t.AssigneeId, (Guid?)null).SetProperty(t => t.UpdatedAt, now));
+        return ids;
     }
 
     private static ProjectDto ToDto(Project p, ProjectRole myRole) =>

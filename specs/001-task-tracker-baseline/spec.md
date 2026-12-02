@@ -307,7 +307,7 @@ are shown on the demo project, while Bob (Member) sees create/edit but not delet
 ## Assumptions
 
 - This is a proof of concept: one deployable service plus one browser application, not a production system.
-- Password reset by email, single sign-on, multi-tenancy, attachments, activity feed, notifications, real-time updates, reporting, recycle bin/restore, mobile apps and localization are out of scope.
+- Single sign-on, multi-tenancy, attachments, activity feed, notifications, real-time updates, reporting, recycle bin/restore, mobile apps and localization are out of scope. Password reset by email and task-assignment emails were added later by `specs/002-email-notifications-password-reset`.
 - Change-password (US-A5) is optional and not built.
 - Removed projects and tasks are kept internally but are treated as permanently gone by every user-facing operation; comments, time logs and memberships are removed outright.
 - Session credentials in the browser are stored locally for convenience (accepted proof-of-concept trade-off).
