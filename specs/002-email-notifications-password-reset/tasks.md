@@ -272,18 +272,18 @@ Existing clean-architecture layout: `src/TaskTracker.{Domain,Application,Infrast
 
 ### Frontend (`TaskTracker-Frontend` repository, paths relative to its root)
 
-- [ ] T050 [P] [US1] Add `forgotPassword(email)` and `resetPassword(token, newPassword)` to `authApi` in `src/lib/api/endpoints.ts`. Both are anonymous calls to `/auth/forgot-password` and `/auth/reset-password`.
-- [ ] T051 [US1] Create `src/app/auth/forgot-password/page.tsx`. It uses the same `DefaultAuthLayout` as sign-in, has an email form, always shows the returned generic message on `202`, and shows errors on `400`/`429`. Depends on T050.
-- [ ] T052 [US1] Create `src/app/auth/reset-password/page.tsx`.
+- [X] T050 [P] [US1] Add `forgotPassword(email)` and `resetPassword(token, newPassword)` to `authApi` in `src/lib/api/endpoints.ts`. Both are anonymous calls to `/auth/forgot-password` and `/auth/reset-password`.
+- [X] T051 [US1] Create `src/app/auth/forgot-password/page.tsx`. It uses the same `DefaultAuthLayout` as sign-in, has an email form, always shows the returned generic message on `202`, and shows errors on `400`/`429`. Depends on T050.
+- [X] T052 [US1] Create `src/app/auth/reset-password/page.tsx`.
   - Read `token` from `useSearchParams` inside `<Suspense>`.
   - Show an "invalid or expired" state with a link to `/auth/forgot-password` when the token is missing or the API returns `400 "Invalid or expired reset link"`.
   - Validate the new password (8–128 characters) with a confirmation field.
   - On `204`, clear any stored session and go to `/auth/sign-in?reset=1`.
 
   Depends on T050.
-- [ ] T053 [P] [US1] Add a "Forgot password?" link to `/auth/forgot-password` in `src/app/auth/sign-in/page.tsx`, and show a "Password changed, please sign in" notice when `?reset=1` is present.
-- [ ] T054 [P] [US1] Add `headers()` to `next.config.js` that sends `Referrer-Policy: no-referrer` for `/auth/reset-password`.
-- [ ] T055 Run `quickstart.md` scenarios 14–15 end to end: API, Mailpit and `npm run dev` on port 3000.
+- [X] T053 [P] [US1] Add a "Forgot password?" link to `/auth/forgot-password` in `src/app/auth/sign-in/page.tsx`, and show a "Password changed, please sign in" notice when `?reset=1` is present.
+- [X] T054 [P] [US1] Add `headers()` to `next.config.js` that sends `Referrer-Policy: no-referrer` for `/auth/reset-password`.
+- [ ] T055 Run `quickstart.md` scenarios 14–15 end to end: API, Mailpit and `npm run dev` on port 3000. *(Scenario 15 verified 2026-12-02 over HTTP through the Next.js proxy: pages 200, `Referrer-Policy: no-referrer`, forgot → .eml → reset 204 → reuse 400 → new password signs in. Still to do: an in-browser click-through of both scenarios.)*
 
 ---
 
