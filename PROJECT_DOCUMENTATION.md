@@ -408,12 +408,13 @@ TaskTracker/
 
 ### 6.3 API surface
 
-All under `/api`; Bearer token required except register/login/refresh. Every response uses the envelope
+All under `/api`; Bearer token required except register/login/refresh/forgot-password/reset-password. Every response uses the envelope
 `{ "success": bool, "data": ..., "errors": [] }`. Lists return `data = { items, page, pageSize, totalCount }`.
 
 | Area | Method & route | Policy |
 |---|---|---|
 | Auth | `POST /auth/register` · `POST /auth/login` · `POST /auth/refresh` | anonymous |
+| | `POST /auth/forgot-password` (always 202) · `POST /auth/reset-password` (204) | anonymous, rate-limited per IP |
 | | `POST /auth/logout` · `GET /auth/me` | authenticated |
 | Users | `GET /users` · `PUT /users/{id}/role` · `PUT /users/{id}/deactivate` · `PUT /users/{id}/activate` | AdminOnly |
 | Projects | `GET /projects` · `POST /projects` | authenticated |
@@ -443,6 +444,10 @@ All under `/api`; Bearer token required except register/login/refresh. Every res
 | Hashed security stamp in JWT | `JwtTokenService`, `AuthService.IsSessionValidAsync` | Instant revocation without leaking the raw stamp |
 | Audit log lines | `AuthService`, `ProjectService`, `UserAdminService`, `CommentService`, `TimeLogService` | "Audit: …" entries in Serilog output |
 | Single-flight refresh | `web/src/api/client.ts` | Concurrent 401s share one refresh call |
+| Email off the request path | `Infrastructure/Email/` (`ChannelEmailQueue` → `EmailDispatcher` → `SmtpEmailSender`) | Services enqueue after the DB save; SMTP outages never fail an API call |
+| Assignment notifications | `Infrastructure/Email/TaskAssignmentNotifier.cs`, called by `TaskService` and `ProjectService` | One place for the skip rules (self-change, deactivated recipient) |
+| Hashed, single-use reset codes | `PasswordResetToken` + `AuthService.ForgotPasswordAsync` / `ResetPasswordAsync` | Same pattern as refresh tokens; newer code supersedes older ones |
+| Redacted request `ToString()` | `Application/Auth/AuthDtos.cs` | Trace-level argument logging never shows passwords, tokens or addresses |
 
 ### 6.5 Validation and status codes
 
@@ -455,7 +460,37 @@ All under `/api`; Bearer token required except register/login/refresh. Every res
 | 404 | resource missing **or** caller not a member; unknown email on add member |
 | 409 | already a member, granting Owner directly, removing/demoting the Owner |
 | 422 | assignee is a Viewer |
+| 429 | too many forgot/reset-password requests from one IP |
 | 500 | unhandled exception (generic message, logged) |
+
+### 6.6 Email & password reset (spec 002)
+
+Details: [`specs/002-email-notifications-password-reset/`](specs/002-email-notifications-password-reset/) — especially
+[`contracts/auth-password-reset.md`](specs/002-email-notifications-password-reset/contracts/auth-password-reset.md) and
+[`contracts/emails.md`](specs/002-email-notifications-password-reset/contracts/emails.md).
+
+- **Forgot password**: `POST /api/auth/forgot-password { email }` always answers `202` with the same message. For an active
+  account it emails `{App:FrontendBaseUrl}/auth/reset-password?token=…` (single use, 60 min, max 3 per account per 15 min;
+  a new request cancels earlier links). `POST /api/auth/reset-password { token, newPassword }` → `204`, ends every
+  session and clears any lockout.
+- **Assignment emails**: the new assignee gets "You were assigned: …"; the previous assignee gets "You were removed
+  from: …" — including one email per task when they are removed from the project or demoted to Viewer.
+  Nobody is emailed about their own change, and deactivated accounts get nothing.
+
+| Setting | Default (Development) | Purpose |
+|---|---|---|
+| `App:FrontendBaseUrl` | `http://localhost:3000` (Next.js frontend) | Base of every link in emails (required, validated at startup) |
+| `Email:Enabled` | `true` | `false` → emails are only logged (kind + user id), never sent |
+| `Email:Delivery` | `PickupDirectory` | `PickupDirectory` writes `.eml` files (dev, no server needed); `Smtp` sends to Host/Port |
+| `Email:PickupDirectory` | `App_Data/emails` | Folder for `.eml` files, relative to the API content root (git-ignored) |
+| `Email:Host` / `Port` / `UseStartTls` | `localhost` / `1025` / `false` | SMTP server when `Delivery` = `Smtp` (Mailpit or a real provider); unreachable server → startup warning |
+| `Email:Username` / `Password` | — | Use user-secrets or environment variables; never commit |
+| `Email:FromAddress` / `FromName` | `no-reply@tasktracker.local` / `TaskTracker` | Sender |
+| `PasswordReset:TokenLifetimeMinutes` | `60` | Reset link lifetime |
+| `PasswordReset:MaxRequestsPerWindow` / `WindowMinutes` | `3` / `15` | Per-account email limit |
+| `RateLimiting:PasswordResetPermitPerMinute` | `10` | Per-IP limit on both reset endpoints (`429` when exceeded) |
+
+Queued emails live in memory: anything not yet sent is lost if the API restarts (accepted POC trade-off).
 
 ---
 

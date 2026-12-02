@@ -208,12 +208,12 @@ The design is kept flat and simple on purpose.
 
 ## 6. API at a glance
 
-All routes are under `/api`. All require `Authorization: Bearer <token>` except register, login and refresh.
+All routes are under `/api`. All require `Authorization: Bearer <token>` except register, login, refresh, forgot-password and reset-password.
 The full interactive docs are at **`/swagger`**.
 
 | Area | Endpoints |
 |---|---|
-| Auth | `POST /auth/register` · `POST /auth/login` · `POST /auth/refresh` · `POST /auth/logout` · `GET /auth/me` |
+| Auth | `POST /auth/register` · `POST /auth/login` · `POST /auth/refresh` · `POST /auth/logout` · `GET /auth/me` · `POST /auth/forgot-password` · `POST /auth/reset-password` |
 | Users (Admin) | `GET /users` · `PUT /users/{id}/role` · `PUT /users/{id}/deactivate` · `PUT /users/{id}/activate` |
 | Projects | `GET/POST /projects` · `GET/PATCH/DELETE /projects/{id}` |
 | Members | `GET/POST /projects/{id}/members` · `PATCH/DELETE /projects/{id}/members/{userId}` · `POST /projects/{id}/transfer-ownership` |
@@ -253,6 +253,18 @@ npm run dev
   ```
   VITE_API_TARGET=http://localhost:5051
   ```
+
+### Emails in development
+Password-reset and task-assignment emails need no mail server in Development: they are written as `.eml` files to
+**`src/TaskTracker.Api/App_Data/emails/`** (`Email:Delivery` = `PickupDirectory`). Open a file in Outlook or Windows Mail
+(or any text editor) and click the link. The folder is git-ignored because the files contain live reset links.
+
+To use a real inbox UI instead, run [Mailpit](https://mailpit.axllent.org/) on `localhost:1025` (Docker:
+`docker run -d --name mailpit -p 1025:1025 -p 8025:8025 axllent/mailpit`, or its standalone Windows binary), set
+`Email:Delivery` to `Smtp`, and open **http://localhost:8025**. For a real provider, set `Email:Host`/`Port`/`UseStartTls`
+and put `Email:Username`/`Password` in user-secrets.
+- With `Smtp` delivery, the API logs a warning at startup if the SMTP server is unreachable; sends then fail (logged), but API calls still succeed.
+- To turn sending off completely, set `Email:Enabled` to `false` (emails are then logged without their content).
 
 ### Step 3: Sign in with a demo account
 All demo accounts use the password **`Passw0rd!`**.
@@ -328,7 +340,7 @@ Sign in as Alice (Owner): delete it, then transfer ownership to Bob. Sign in as 
 ---
 
 ## 11. Out of scope
-Password reset by email, SSO/OAuth, multi-tenancy, file attachments, activity feed, notifications, real-time updates,
+SSO/OAuth, multi-tenancy, file attachments, activity feed, notifications other than task-assignment emails, real-time updates,
 recycle bin or hard delete for projects and tasks, reporting, mobile app, i18n, Docker/Kubernetes, CI/CD.
 
 ---

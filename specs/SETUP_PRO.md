@@ -44,7 +44,7 @@ A minimal-but-complete **Project Task Tracker** POC proving out:
 | JSON | camelCase; **enums as strings** | — |
 | Docs | Swagger with Bearer "Authorize" button | Swashbuckle 10.x |
 | Tests | xUnit + `WebApplicationFactory` + FluentAssertions | latest |
-| Frontend | React 18 + Vite + TypeScript (alt: Blazor WASM) | latest |
+| Frontend | Next.js (App Router) + React + TypeScript + Tailwind CSS (Horizon UI template), separate repo `TaskTracker-Frontend` | Next 16 |
 
 **Do not introduce:** MediatR, CQRS, DDD aggregates, mixed minimal-API/controllers, GraphQL, gRPC, Docker/K8s, Redis, message queues. Keep it flat and boring.
 
@@ -358,7 +358,7 @@ mixed priorities, assigned to bob/alice/unassigned — plus 2 comments and 2 tim
 | 2 | Auth: register / login / logout / me, per-request session check (US-A1..A4) | ✅ Done |
 | 3 | Global roles + Admin user management (US-B2), seed data | ✅ Done |
 | 4 | **Merge with TASKS.md:** per-project roles + resource-based policies, refresh tokens, projects + membership, tasks with search/filter/sort, comments, time logs, `/api/me/tasks` | ✅ Done |
-| 5 | React frontend (`web/`): login/register (with silent refresh), project list, task list + create/edit/delete, search & filters, members screen, comments & time logs, my tasks, admin users, role-aware UI | ✅ Done |
+| 5 | Next.js frontend (`TaskTracker-Frontend`, port 3000): login/register (with silent refresh), project list, task list + create/edit/delete, search & filters, members screen, comments & time logs, my tasks, admin users, role-aware UI | ✅ Done |
 | 6 | Hardening: coverage report (target ≥ 70% on Application + Api), README with curl examples | ⏳ |
 
 Deliverable check for milestone 4: all TASKS.md §10 acceptance scenarios pass — automated in `tests/.../Acceptance/TasksMdAcceptanceTests.cs`.
@@ -445,16 +445,16 @@ reporting, mobile app, i18n, Docker/K8s manifests, CI/CD. *(Refresh tokens, comm
 
 ```
 dotnet run --project src/TaskTracker.Api --launch-profile http   # API: http://localhost:5050/swagger
-cd web && npm install && npm run dev                            # SPA: http://localhost:5173
+cd ../TaskTracker-Frontend && npm install && npm run dev        # Next.js app: http://localhost:3000
 dotnet test                                                     # API integration tests
-cd web && npm test                                              # SPA unit tests
 ```
-Sign in to the SPA (or Swagger → **Authorize**) with `alice@example.com` / `Passw0rd!`. The Vite dev server proxies
-`/api` to `:5050` (override with `VITE_API_TARGET` in `web/.env.local`), so the API needs no CORS setup.
+Sign in to the web app (or Swagger → **Authorize**) with `alice@example.com` / `Passw0rd!`. Next.js rewrites
+`/api/*` to `:5050` (`next.config.js`; override with `API_TARGET` in `.env.local`), so the API needs no CORS setup.
 
-**Frontend (`web/`):** React 18 + Vite + TypeScript + React Router 6 + Axios, plain CSS with light/dark tokens.
+**Frontend (`TaskTracker-Frontend`):** Next.js App Router (`src/app/auth/*` public pages, `src/app/admin/*` signed-in area) + TypeScript + Tailwind CSS, `fetch` wrapper in `src/lib/api/client.ts`.
 Tokens live in `localStorage` (POC trade-off); a 401 triggers one shared refresh-and-retry, and a failed refresh
-returns to the login page. Role-aware UI (`src/lib/permissions.ts`) is cosmetic; the API enforces every rule.
+returns to `/auth/sign-in`. Role-aware UI (`src/lib/permissions.ts`) is cosmetic; the API enforces every rule.
+Task detail deep link: `/admin/projects/{projectId}?task={taskId}` (used by assignment emails, spec 002).
 
 ---
 

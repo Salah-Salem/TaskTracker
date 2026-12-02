@@ -28,3 +28,6 @@ coverage/
 # OS
 Thumbs.db
 .DS_Store
+
+# Development emails written by Email:Delivery=PickupDirectory (contain live reset links)
+App_Data/

@@ -1,8 +1,12 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using TaskTracker.Application.Auth;
+using TaskTracker.Infrastructure.Email;
 
 namespace TaskTracker.Api.Tests.Infrastructure;
 
@@ -30,15 +34,34 @@ public class TaskTrackerWebAppFactory : WebApplicationFactory<Program>
         _keepAlive.Open();
     }
 
+    public const string FrontendBaseUrl = "http://frontend.test";
+
+    /// <summary>Every email the API sends in this fixture (no SMTP involved).</summary>
+    public CapturingEmailSender Emails { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
-        builder.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
+        builder.ConfigureAppConfiguration((_, c) => c
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Default"] = _connectionString,
+                ["Serilog:MinimumLevel:Default"] = "Warning",
+                ["App:FrontendBaseUrl"] = FrontendBaseUrl,
+                ["Email:Enabled"] = "true",
+                ["Email:RetryBaseDelayMs"] = "0",
+                ["RateLimiting:PasswordResetPermitPerMinute"] = "1000", // keep suites from being throttled
+            })
+            .AddInMemoryCollection(ExtraSettings)); // later source wins
+        builder.ConfigureTestServices(services =>
         {
-            ["ConnectionStrings:Default"] = _connectionString,
-            ["Serilog:MinimumLevel:Default"] = "Warning",
-        }));
+            services.RemoveAll<IEmailSender>();
+            services.AddSingleton<IEmailSender>(Emails);
+        });
     }
+
+    /// <summary>Per-fixture configuration overrides (e.g. a lower rate limit).</summary>
+    protected virtual IEnumerable<KeyValuePair<string, string?>> ExtraSettings => [];
 
     /// <summary>Logs in and returns the full auth payload (tokens + user).</summary>
     public async Task<AuthResponse> LoginAsync(string email, string password = AuthApi.Password)

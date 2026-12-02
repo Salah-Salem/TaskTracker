@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using FluentValidation;
 using FluentValidation.AspNetCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -21,8 +22,9 @@ var builder = WebApplication.CreateBuilder(args);
 var cfg = builder.Configuration;
 
 // --- Logging (console only). Request bodies are never logged, so passwords/tokens never reach the log. ---
-builder.Host.UseSerilog((ctx, lc) => lc
+builder.Host.UseSerilog((ctx, services, lc) => lc
     .ReadFrom.Configuration(ctx.Configuration)
+    .ReadFrom.Services(services) // picks up any ILogEventSink registered in DI (tests use this to inspect logs)
     .WriteTo.Console());
 
 // --- Persistence, Identity, auth services ---
@@ -80,6 +82,24 @@ builder.Services.AddAuthorization(Policies.Register);
 builder.Services.AddSingleton<IAuthorizationHandler, ProjectRoleHandler>();
 builder.Services.AddSingleton<IAuthorizationHandler, AuthorOrProjectOwnerHandler>();
 
+// --- Rate limiting: per-IP fixed window on the anonymous password-reset endpoints (research.md R5) ---
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.OnRejected = (ctx, ct) => new ValueTask(
+        ctx.HttpContext.Response.WriteAsJsonAsync(ApiResponse.Fail("Too many requests. Try again later."), ct));
+    o.AddPolicy(RateLimitPolicies.PasswordReset, http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            // Read per partition (not at startup) so configuration overrides, e.g. in tests, apply.
+            PermitLimit = http.RequestServices.GetRequiredService<IConfiguration>()
+                .GetValue("RateLimiting:PasswordResetPermitPerMinute", 10),
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+        }));
+});
+
 // --- MVC + validation ---
 builder.Services
     .AddControllers(o => o.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true)
@@ -133,6 +153,7 @@ if (app.Environment.IsDevelopment())
 app.UseSerilogRequestLogging();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapHealthChecks("/health").AllowAnonymous();
 app.MapControllers();
@@ -141,3 +162,8 @@ app.Run();
 
 // Exposed for WebApplicationFactory<Program> in integration tests.
 public partial class Program;
+
+public static class RateLimitPolicies
+{
+    public const string PasswordReset = "password-reset";
+}

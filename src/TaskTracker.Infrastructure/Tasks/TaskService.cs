@@ -6,12 +6,14 @@ using TaskTracker.Application.Tasks;
 using TaskTracker.Domain.Entities;
 using TaskTracker.Domain.Enums;
 using TaskTracker.Infrastructure.Common;
+using TaskTracker.Infrastructure.Email;
 using TaskTracker.Infrastructure.Persistence;
 using TaskStatus = TaskTracker.Domain.Enums.TaskStatus;
 
 namespace TaskTracker.Infrastructure.Tasks;
 
-public class TaskService(AppDbContext db, TimeProvider clock, ILogger<TaskService> log) : ITaskService
+public class TaskService(
+    AppDbContext db, TimeProvider clock, ITaskAssignmentNotifier notifier, ILogger<TaskService> log) : ITaskService
 {
     public const string TaskNotFound = "Task not found";
     public const string AssigneeNotMember = "Assignee must be a member of the project";
@@ -80,6 +82,8 @@ public class TaskService(AppDbContext db, TimeProvider clock, ILogger<TaskServic
         await db.SaveChangesAsync();
 
         log.LogInformation("Audit: user {UserId} created task {TaskId} in project {ProjectId}", user.Id, task.Id, access.ProjectId);
+        if (task.AssigneeId is { } assigneeId)
+            await notifier.NotifyAssignedAsync(task.Id, assigneeId, user.Id);
         return ServiceResult<TaskDto>.Ok((await GetAsync(access, task.Id))!);
     }
 
@@ -93,6 +97,7 @@ public class TaskService(AppDbContext db, TimeProvider clock, ILogger<TaskServic
             return error;
 
         var now = Now;
+        var oldAssigneeId = task.AssigneeId;
         if (req.Title.IsSet) task.Title = req.Title.Value.Trim();
         if (req.Description.IsSet) task.Description = req.Description.Value?.Trim();
         if (req.Status.IsSet) task.SetStatus(req.Status.Value, now);
@@ -104,6 +109,13 @@ public class TaskService(AppDbContext db, TimeProvider clock, ILogger<TaskServic
         await db.SaveChangesAsync();
 
         log.LogInformation("Audit: user {UserId} updated task {TaskId}", user.Id, task.Id);
+        if (task.AssigneeId != oldAssigneeId)
+        {
+            if (oldAssigneeId is { } previous)
+                await notifier.NotifyUnassignedAsync(task.Id, previous, user.Id, UnassignReason.Manual);
+            if (task.AssigneeId is { } next)
+                await notifier.NotifyAssignedAsync(task.Id, next, user.Id);
+        }
         return ServiceResult<TaskDto>.Ok((await GetAsync(access, task.Id))!);
     }
 
